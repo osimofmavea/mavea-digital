@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>MAVEA Digital | Scanner QR MAN 5 Agam</title>
+<title>SiTAAT | Scanner QR MAN 5 Agam</title>
+<link rel="icon" href="./sitaat-icon.webp">
+<meta name="theme-color" content="#075d57">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#142820;font:15px system-ui,sans-serif}main{max-width:580px;margin:24px auto;padding:18px}h1{font-size:23px;margin:0 0 5px}p{line-height:1.5}section{background:white;border:1px solid #d9e4df;border-radius:15px;padding:16px;margin:14px 0}video{display:block;width:100%;min-height:210px;max-height:60vh;object-fit:contain;background:#132620;border-radius:12px}button,input,select{font:inherit;border:1px solid #ccd8d2;border-radius:10px;padding:11px}button{background:#087450;color:white;font-weight:700;cursor:pointer}button.secondary{background:#f3f6f5;color:#142820}button:disabled{opacity:.45;cursor:not-allowed}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row>*{flex:1}input,select{min-width:0;width:100%}label{display:block;font-weight:600;margin:10px 0 5px}#status,#linkState{padding:10px;border-radius:9px;background:#e8f3ee;font-size:14px;overflow-wrap:anywhere}.err{background:#ffe9e7!important;color:#9e2825}small{color:#455d51}#result{font-size:14px}#canvas{display:none}
+*{box-sizing:border-box}body{margin:0;background:#f5f8fa;color:#162544;font:15px system-ui,sans-serif}main{max-width:580px;margin:24px auto;padding:18px}h1{font-size:23px;margin:0 0 5px}p{line-height:1.5}section{background:white;border:1px solid #d9e4df;border-radius:15px;padding:16px;margin:14px 0}video{display:block;width:100%;min-height:210px;max-height:60vh;object-fit:contain;background:#132620;border-radius:12px}button,input,select{font:inherit;border:1px solid #ccd8d2;border-radius:10px;padding:11px}button{background:linear-gradient(120deg,#0b547c,#078748);color:white;font-weight:700;cursor:pointer}button.secondary{background:#f5f8fa;color:#162544}button:disabled{opacity:.45;cursor:not-allowed}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row>*{flex:1}input,select{min-width:0;width:100%}label{display:block;font-weight:600;margin:10px 0 5px}#status,#linkState{padding:10px;border-radius:9px;background:#e8f3ee;font-size:14px;overflow-wrap:anywhere}.err{background:#ffe9e7!important;color:#9e2825}small{color:#455d51}#result{font-size:14px}#canvas{display:none}
 </style>
 </head>
 <body>
 <main>
-<div style="display:flex;align-items:center;gap:10px;margin:0 0 14px"><span style="display:grid;place-items:center;width:42px;height:42px;background:#123c30;color:#f2d695;border-radius:12px;font-weight:900;font-size:23px">M</span><div><strong style="font-size:16px;color:#123c30">MAVEA DIGITAL</strong><br><small>MAN 5 Agam</small></div></div><h1>Pemindai QR Absensi</h1>
+<div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><img src="./sitaat-icon.webp" alt="Logo SiTAAT" width="48" height="48" style="border-radius:50%;object-fit:contain;background:white"><div><strong style="font-size:22px;color:#075743">SiTAAT</strong><br><small>Sistem Tertib Absensi Terpadu · MAN 5 Agam</small></div></div><h1>Pemindai QR Absensi</h1>
 <small>Kamera terpisah dari iframe Google Apps Script</small>
 <p id="linkState" role="status">Memeriksa sambungan portal...</p>
 <section>

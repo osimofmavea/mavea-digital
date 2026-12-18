@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#065f46">
+<meta name="theme-color" content="#075d57">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="MAVEA Digital, pintu masuk layanan akademik dan informasi MAN 5 Agam.">
-<title>MAVEA Digital | MAN 5 Agam</title>
-<link rel="icon" href="https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Kementerian_Agama_new_logo.png/330px-Kementerian_Agama_new_logo.png">
+<meta name="description" content="SiTAAT — Sistem Tertib Absensi Terpadu, portal akademik dan layanan digital MAN 5 Agam.">
+<title>SiTAAT | MAN 5 Agam</title>
+<link rel="icon" href="./sitaat-icon.webp">
 <style>
 :root{--ink:#15243a;--muted:#576579;--green:#047857;--deep:#064e3b;--forest:#073d34;--mint:#ecfdf5;--paper:#f6f8f7;--line:#dfe7e3;--gold:#e5c779;--white:#fff}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:inherit;text-decoration:none}a:focus-visible,summary:focus-visible{outline:3px solid #b28728;outline-offset:4px}img{max-width:100%}.wrap{width:min(1200px,calc(100% - 48px));margin:auto}.skip{position:absolute;top:-70px;left:12px;background:white;padding:10px 16px;z-index:10}.skip:focus{top:12px}
@@ -21,12 +21,30 @@ footer{background:#122336;color:#d7e2e5;padding:33px 0 19px}.footer-main{display
 @media(max-width:600px){.wrap{width:calc(100% - 30px)}.header-inner{min-height:72px}.brand strong{font-size:15px}.mark{width:42px;height:42px}.brand small{font-size:10px}main{padding:19px 0 38px}.hero{display:flex;flex-direction:column;border-radius:18px}.hero-copy{padding:35px 25px 27px}.eyebrow{font-size:11px}h1{font-size:43px}.hero-copy>p:not(.eyebrow){font-size:14px;margin-top:16px}.actions{margin-top:23px;gap:8px}.button{padding:12px 14px;font-size:13px}.hero-side{padding:0 15px 15px}.hero-photo{min-height:245px}.photo-content{padding:18px}.photo-content h2{font-size:20px}.services{padding-top:33px}.section-head{align-items:flex-start;flex-direction:column;gap:8px;margin-bottom:15px}.grid{gap:10px}.service{padding:15px;min-height:165px;gap:12px}.service-icon{width:39px;height:39px;font-size:21px}.service h3{font-size:15px}.service p{font-size:12px}.scanner{padding:19px;gap:15px}.scanner-main{align-items:flex-start}.scanner .actions{margin-left:0}.scanner h2{font-size:17px}.qr-icon{width:42px;height:42px;flex-basis:42px}.footer-nav{column-gap:17px;row-gap:8px}}
 @media(max-width:350px){.grid{grid-template-columns:1fr}.brand small{display:none}h1{font-size:36px}.hero-copy{padding:27px 19px}.scanner .actions{flex-direction:column;width:100%}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+/* Identitas SiTAAT — logo asli dan warna hijau/biru. */
+:root{--ink:#162544;--muted:#546479;--green:#087b56;--deep:#075743;--forest:#073d43;--mint:#ebf9f1;--paper:#f5f8fa;--line:#dce6e7;--gold:#baf4c9}
+.header-brand{gap:2px;flex-direction:column;align-items:flex-start;justify-content:center}
+.wordmark{position:relative;display:block;width:197px;height:50px;overflow:hidden;background:#fff}
+.wordmark img{position:absolute;width:205px;max-width:none;height:auto;left:-5px;top:-30px}
+.wordmark-fallback{display:none;font-size:30px;font-weight:850;color:#087b56}
+.wordmark.missing .wordmark-fallback{display:block}
+.school-name{padding-left:1px;font-size:10px;font-weight:750;color:#526478;line-height:1.1}
+.mark{border:none;background:#fff;border-radius:50%;padding:0}.mark img{background:#fff;padding:0;border-radius:50%}
+.hero{background:linear-gradient(130deg,#083e65 0%,#075d57 58%,#078842 100%);box-shadow:0 14px 45px #103a8320}
+h1 em{color:#b8f5c9}.eyebrow{color:#c7f6df}.eyebrow:before{background:#8ae8ac}
+.button.gold{background:#fff;color:#075743}.button.gold:hover{background:#d9f9e5}
+.login,.button.primary{background:linear-gradient(120deg,#0b547c,#078748)}.login:hover,.button.primary:hover{background:#075c51}
+.service:nth-child(2n) .service-icon{background:#eaf0fb;color:#1b4d86}
+.photo-content a{color:#baf4c9}.scanner{background:#e8f5f3;border-color:#c8e4de}
+footer{background:#102544}.footer-brand .brand strong{font-size:23px;letter-spacing:0}.footer-brand .brand small{color:#c3e9d9}
+@media(max-width:600px){.wordmark{width:168px;height:43px}.wordmark img{width:175px;top:-26px;left:-4px}.school-name{font-size:10px}}
 </style>
 </head>
 <body>
 <a class="skip" href="#utama">Lewati ke konten utama</a>
 <header class="header"><div class="wrap header-inner">
-<a class="brand" href="./" aria-label="MAVEA Digital, beranda"><span class="mark"><span aria-hidden="true">M</span><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Kementerian_Agama_new_logo.png/330px-Kementerian_Agama_new_logo.png" alt="" onerror="this.hidden=true"></span><span><strong>MAVEA DIGITAL</strong><small>MAN 5 Agam</small></span></a>
+<a class="brand header-brand" href="./" aria-label="SiTAAT — Sistem Tertib Absensi Terpadu, MAN 5 Agam, beranda"><span class="wordmark"><img src="./sitaat-logo.webp" alt="SiTAAT — Sistem Tertib Absensi Terpadu" onerror="this.hidden=true;this.parentElement.classList.add('missing')"><span class="wordmark-fallback">SiTAAT</span></span><span class="school-name">MAN 5 Agam</span></a>
 <nav class="nav" aria-label="Navigasi utama">
 <a href="./" aria-current="page">Beranda</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=profil">Profil &amp; GTK</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=informasi">Berita &amp; Galeri</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=ppdb">PPDB Online</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=layanan">Alumni &amp; PTSP</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=kehadiran">Cek Kehadiran</a><a class="login" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Login Portal <span aria-hidden="true">↗</span></a>
 </nav>
@@ -34,7 +52,7 @@ footer{background:#122336;color:#d7e2e5;padding:33px 0 19px}.footer-main{display
 </div></header>
 <main id="utama" class="wrap">
 <section class="hero" aria-labelledby="hero-title">
-<div class="hero-copy"><p class="eyebrow">Selamat datang di MAN 5 Agam</p><h1 id="hero-title">Membangun generasi <em>Qurani, cerdas &amp; kompetitif.</em></h1><p>Satu pintu layanan digital madrasah untuk siswa, guru, orang tua, alumni, dan masyarakat.</p><div class="actions"><a class="button gold" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Masuk Portal Akademik <span class="arrow" aria-hidden="true">↗</span></a><a class="button outline" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec">Jelajahi Madrasah <span class="arrow" aria-hidden="true">→</span></a></div></div>
+<div class="hero-copy"><p class="eyebrow">SiTAAT • MAN 5 Agam</p><h1 id="hero-title">Membangun generasi <em>Qurani, cerdas &amp; kompetitif.</em></h1><p>Sistem Tertib Absensi Terpadu — satu pintu layanan akademik, presensi, dan administrasi MAN 5 Agam untuk seluruh warga madrasah.</p><div class="actions"><a class="button gold" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Masuk Portal Akademik <span class="arrow" aria-hidden="true">↗</span></a><a class="button outline" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec">Jelajahi Madrasah <span class="arrow" aria-hidden="true">→</span></a></div></div>
 <div class="hero-side"><div class="hero-photo"><img src="https://lh3.googleusercontent.com/d/1Dqv_jkzK2PNfxIT8v_218c3qsRdB6wId" alt="Foto pada sambutan Kepala Madrasah" onerror="this.hidden=true"><div class="photo-content"><small>MAN 5 Agam</small><h2>Sambutan Kepala Madrasah</h2><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=profil">Kenali madrasah kami <span class="arrow" aria-hidden="true">→</span></a></div></div></div>
 </section>
 <section class="services" aria-labelledby="layanan-title">
@@ -50,6 +68,6 @@ footer{background:#122336;color:#d7e2e5;padding:33px 0 19px}.footer-main{display
 </section>
 <section class="scanner" aria-label="Pemindai QR absensi"><div class="scanner-main"><span class="qr-icon" aria-hidden="true">▦</span><div><h2>Pemindai QR Absensi</h2><p>Untuk petugas dan guru: masuk melalui dashboard staf untuk mencatat absensi. Scanner mandiri dapat digunakan untuk membaca QR secara langsung.</p></div></div><div class="actions"><a class="button primary" href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Login Staf <span aria-hidden="true">↗</span></a><a class="button light" href="./scanner.html">Buka Scanner QR <span aria-hidden="true">→</span></a></div></section>
 </main>
-<footer><div class="wrap"><div class="footer-main"><div class="footer-brand"><a class="brand" href="./"><span class="mark"><span aria-hidden="true">M</span><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Kementerian_Agama_new_logo.png/330px-Kementerian_Agama_new_logo.png" alt="" onerror="this.hidden=true"></span><span><strong>MAVEA DIGITAL</strong><small>MAN 5 Agam</small></span></a><p>Madrasah Mandiri, Berprestasi &amp; Berkarakter Islami<br>Lubuk Basung, Kabupaten Agam, Sumatera Barat</p></div><nav class="footer-nav" aria-label="Tautan cepat"><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=profil">Profil Madrasah</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=layanan">Layanan &amp; Kontak</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Login Portal</a></nav></div><div class="footer-end">© 2026 MAVEA Digital · MAN 5 Agam</div></div></footer>
+<footer><div class="wrap"><div class="footer-main"><div class="footer-brand"><a class="brand" href="./"><span class="mark"><span aria-hidden="true">S</span><img src="./sitaat-icon.webp" alt="" onerror="this.hidden=true"></span><span><strong>SiTAAT</strong><small>Sistem Tertib Absensi Terpadu</small></span></a><p>Madrasah Mandiri, Berprestasi &amp; Berkarakter Islami<br>Lubuk Basung, Kabupaten Agam, Sumatera Barat</p></div><nav class="footer-nav" aria-label="Tautan cepat"><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=profil">Profil Madrasah</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=layanan">Layanan &amp; Kontak</a><a href="https://script.google.com/macros/s/AKfycbwrRCOAeIFYaN2m8-cRVVaFVjwtTEkOA41lmmeyR425bisoGHhncVY5-A1nlOpMmpRuEw/exec?page=dashboard">Login Portal</a></nav></div><div class="footer-end">© 2026 SiTAAT · MAN 5 Agam</div></div></footer>
 </body>
 </html>
