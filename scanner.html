@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MAVEA Digital | Scanner QR MAN 5 Agam</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#142820;font:15px system-ui,sans-serif}main{max-width:580px;margin:24px auto;padding:18px}h1{font-size:23px;margin:0 0 5px}p{line-height:1.5}section{background:white;border:1px solid #d9e4df;border-radius:15px;padding:16px;margin:14px 0}video{display:block;width:100%;min-height:210px;max-height:60vh;object-fit:contain;background:#132620;border-radius:12px}button,input,select{font:inherit;border:1px solid #ccd8d2;border-radius:10px;padding:11px}button{background:#087450;color:white;font-weight:700;cursor:pointer}button.secondary{background:#f3f6f5;color:#142820}button:disabled{opacity:.45;cursor:not-allowed}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row>*{flex:1}input,select{min-width:0;width:100%}label{display:block;font-weight:600;margin:10px 0 5px}#status,#linkState{padding:10px;border-radius:9px;background:#e8f3ee;font-size:14px;overflow-wrap:anywhere}.err{background:#ffe9e7!important;color:#9e2825}small{color:#455d51}#result{font-size:14px}#canvas{display:none}
+</style>
+</head>
+<body>
+<main>
+<div style="display:flex;align-items:center;gap:10px;margin:0 0 14px"><span style="display:grid;place-items:center;width:42px;height:42px;background:#123c30;color:#f2d695;border-radius:12px;font-weight:900;font-size:23px">M</span><div><strong style="font-size:16px;color:#123c30">MAVEA DIGITAL</strong><br><small>MAN 5 Agam</small></div></div><h1>Pemindai QR Absensi</h1>
+<small>Kamera terpisah dari iframe Google Apps Script</small>
+<p id="linkState" role="status">Memeriksa sambungan portal...</p>
+<section>
+<video id="video" autoplay muted playsinline></video><canvas id="canvas"></canvas>
+<div class="row"><button id="start">Aktifkan Kamera</button><button id="stop" class="secondary" disabled>Stop</button></div>
+<label for="cam">Pilih kamera</label><select id="cam"><option value="">Otomatis (kamera belakang jika tersedia)</option></select>
+<p id="status" role="status">Klik Aktifkan Kamera dan izinkan kamera browser.</p>
+</section>
+<section>
+<h2 style="font-size:17px;margin:0">Hasil pemindaian</h2>
+<label for="nisn">NISN</label><input id="nisn" readonly inputmode="numeric" placeholder="QR yang terbaca">
+<div class="row"><button id="send" disabled>Kirim ulang ke portal</button><button id="copy" class="secondary" disabled>Salin NISN</button></div>
+<p id="result" role="status">Belum ada QR.</p>
+<small>Jika sambungan portal tidak tersedia, salin NISN ke kolom Input Manual / Barcode Scanner di portal. Gambar kamera tidak dikirim ke server.</small>
+</section>
+<small>Gunakan file resmi ini pada localhost atau hosting HTTPS yang Anda kelola. Token login tidak diminta dan tidak diterima halaman ini.</small>
+</main>
+<script>
+'use strict';
+const $=x=>document.getElementById(x);
+const qp=new URLSearchParams(location.hash.slice(1)),nonce=qp.get('nonce')||'',parentOrigin=qp.get('parent')||'';
+function trustedPortal(s){
+  try{const u=new URL(s);return u.origin===s&&u.protocol==='https:'&&(u.hostname==='script.google.com'||u.hostname==='script.googleusercontent.com'||u.hostname.endsWith('-script.googleusercontent.com')||u.hostname.endsWith('.script.googleusercontent.com'));}catch(_){return false;}
+}
+const peer=window.opener&&trustedPortal(parentOrigin)&&/^[a-f0-9]{32}$/.test(nonce)?window.opener:null;
+let linked=false,pendingId='',ackTimer=0,helloTimer=0,stream=null,epoch=0,busy=false,scanTimer=0,detector=null,current='',held='',lastSeen=0,jsQrReady=null;
+function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('err',error);}
+function result(message,error=false){$('result').textContent=message;$('result').classList.toggle('err',error);}
+function connection(message,error=false){$('linkState').textContent=message;$('linkState').classList.toggle('err',error);}
+function post(type,more={}){if(peer&&!peer.closed)peer.postMessage({type,nonce,...more},parentOrigin);}
+function buttons(){$('start').disabled=!!stream||busy;$('stop').disabled=!stream&&!busy;$('cam').disabled=busy;$('copy').disabled=!current;$('send').disabled=!current||!linked||!!pendingId;}
+function linkLost(){linked=false;pendingId='';clearTimeout(ackTimer);connection('Portal tidak terhubung. Salin NISN secara manual.',true);buttons();}
+function hello(){if(!peer||peer.closed){clearInterval(helloTimer);linkLost();return;}try{post('MAN5_HELLO');}catch(_){linkLost();}}
+if(peer){helloTimer=setInterval(hello,1500);hello();}else connection('Mode mandiri: buka dari menu Kamera Terpisah untuk pengiriman otomatis, atau salin NISN secara manual.');
+window.addEventListener('message',e=>{
+  const d=e.data;if(!peer||e.source!==peer||e.origin!==parentOrigin||!d||d.nonce!==nonce)return;
+  if(d.type==='MAN5_READY'){linked=true;connection('Terhubung ke portal. QR akan diteruskan secara otomatis.');buttons();}
+  else if(d.type==='MAN5_RESULT'&&d.id===pendingId){
+    clearTimeout(ackTimer);pendingId='';result(String(d.message||'Portal telah merespons.'),!d.ok);buttons();
+  }else if(d.type==='MAN5_CLOSE'){stop();linkLost();clearInterval(helloTimer);window.close();}
+});
+function sendCode(){
+  if(!current||!linked||pendingId)return;
+  if(!peer||peer.closed){linkLost();return;}
+  const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+  pendingId=id;result('Menunggu konfirmasi server portal...');buttons();
+  try{post('MAN5_SCAN',{id,nisn:current});ackTimer=setTimeout(()=>{if(pendingId===id){pendingId='';result('Konfirmasi belum diterima. Periksa portal sebelum mengirim ulang.',true);buttons();}},25000);}
+  catch(_){pendingId='';linkLost();}
+}
+function onCode(value){
+  const v=String(value||'').trim().replace(/^'/,'');
+  if(!/^\d{1,20}$/.test(v)){result('QR bukan NISN numerik.',true);return;}
+  current=v;$('nisn').value=v;result('QR terbaca. '+(linked?'Meneruskan ke portal.':'Salin NISN ke portal.'));buttons();if(linked)sendCode();
+}
+function loadJsQR(){
+  if(typeof window.jsQR==='function')return Promise.resolve(true);
+  if(jsQrReady)return jsQrReady;
+  jsQrReady=(async()=>{
+    for(const src of ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','https://unpkg.com/jsqr@1.4.0/dist/jsQR.js']){
+      const ok=await new Promise(resolve=>{let done=false;const script=document.createElement('script'),timer=setTimeout(()=>finish(false),7000);
+        function finish(v){if(done)return;done=true;clearTimeout(timer);script.onload=script.onerror=null;if(!v)script.remove();resolve(v);}
+        script.src=src;script.onload=()=>finish(typeof window.jsQR==='function');script.onerror=()=>finish(false);document.head.append(script);
+      });if(ok)return true;
+    }return false;
+  })();return jsQrReady.finally(()=>{jsQrReady=null;});
+}
+async function native(){
+  try{if(typeof BarcodeDetector!=='function')return null;if(BarcodeDetector.getSupportedFormats&&!(await BarcodeDetector.getSupportedFormats()).includes('qr_code'))return null;return new BarcodeDetector({formats:['qr_code']});}catch(_){return null;}
+}
+function release(x){try{x?.getTracks().forEach(t=>t.stop());}catch(_){}}
+function stop(){epoch++;clearTimeout(scanTimer);release(stream);stream=null;$('video').srcObject=null;held='';busy=false;buttons();status('Kamera berhenti.');}
+async function listCameras(){
+  try{const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId);
+    const sel=$('cam'),chosen=stream?.getVideoTracks()[0]?.getSettings()?.deviceId||sel.value;sel.replaceChildren(new Option('Otomatis (kamera belakang jika tersedia)',''));
+    cams.forEach((c,i)=>sel.add(new Option(c.label||'Kamera '+(i+1),c.deviceId)));if(cams.some(c=>c.deviceId===chosen))sel.value=chosen;
+  }catch(_){}
+}
+async function start(){
+  if(busy||stream)return;
+  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){status('API kamera tidak tersedia. Gunakan localhost atau HTTPS di jendela browser biasa.',true);return;}
+  if(window.top!==window.self){status('Halaman scanner harus dibuka langsung, bukan dalam iframe.',true);return;}
+  const id=++epoch;busy=true;buttons();status('Meminta izin kamera...');
+  let s=null;
+  try{
+    const chosen=$('cam').value;
+    try{s=await navigator.mediaDevices.getUserMedia({video:chosen?{deviceId:{exact:chosen}}:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});}
+    catch(e){if(!['NotFoundError','OverconstrainedError'].includes(e.name))throw e;s=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}
+    if(id!==epoch){release(s);return;}
+    stream=s;$('video').srcObject=s;await $('video').play();
+    if(id!==epoch)return;
+    detector=await native();if(id!==epoch)return;
+    if(detector)loadJsQR().catch(()=>{});else if(!await loadJsQR())throw new Error('Decoder QR gagal dimuat. Periksa koneksi internet.');
+    if(id!==epoch)return;
+    await listCameras();if(id!==epoch)return;
+    status('Kamera aktif. Arahkan QR NISN, satu kartu setiap kali.');
+    loop(id);
+  }catch(e){release(s);if(id!==epoch)return;stop();status((e?.name==='NotAllowedError'?'Izin kamera ditolak. Periksa izin kamera browser dan Windows/Android/iOS. ': '')+String(e?.message||e),true);}
+  finally{if(id===epoch){busy=false;buttons();}}
+}
+function loop(id){
+  if(id!==epoch||!stream)return;
+  scanTimer=setTimeout(async()=>{
+    if(id!==epoch||!stream)return;
+    try{
+      const v=$('video'),c=$('canvas');if(v.readyState>=2&&v.videoWidth&&!pendingId){
+        const ratio=Math.min(1,960/Math.max(v.videoWidth,v.videoHeight)),w=Math.round(v.videoWidth*ratio),h=Math.round(v.videoHeight*ratio);
+        if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(v,0,0,w,h);
+        let code='';if(detector){try{code=(await detector.detect(c))[0]?.rawValue||'';}catch(_){}}
+        if(!code&&typeof window.jsQR==='function'){const px=ctx.getImageData(0,0,w,h);code=window.jsQR(px.data,w,h,{inversionAttempts:'attemptBoth'})?.data||'';}
+        if(id!==epoch)return;
+        const now=Date.now();if(!code){if(now-lastSeen>1200)held='';}else{
+          lastSeen=now;const val=String(code).trim();if(val!==held){held=val;onCode(val);}
+        }
+      }
+    }catch(e){if(id===epoch)status('Pemindaian gagal: '+String(e?.message||e),true);}
+    finally{if(id===epoch&&stream)loop(id);}
+  },170);
+}
+$('start').onclick=start;$('stop').onclick=stop;$('send').onclick=sendCode;$('cam').onchange=()=>{if(stream){stop();start();}};
+$('copy').onclick=async()=>{if(!current)return;try{await navigator.clipboard.writeText(current);result('NISN disalin. Tempel ke portal.');}catch(_){$('nisn').focus();$('nisn').select();result('Pilih Salin atau tekan Ctrl+C.');}};
+window.addEventListener('pagehide',stop);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+listCameras();buttons();
+</script>
+</body>
+</html>
