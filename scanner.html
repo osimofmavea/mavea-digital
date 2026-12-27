@@ -305,7 +305,9 @@ function clearLoginFailures_(identifier) {
  * maupun parameter posisional (username, password, nisn).
  */
 function login(arg1, password, nisn) {
+  let authLock;
   try {
+    authLock=LockService.getScriptLock();if(!authLock.tryLock(10000))throw new Error('Layanan autentikasi sedang sibuk. Coba kembali.');
     let payload = {};
     if (typeof arg1 === 'object' && arg1 !== null) {
       payload = arg1;
@@ -335,6 +337,7 @@ function login(arg1, password, nisn) {
           if (statusSiswa !== 'Aktif') {
             return { success: false, message: 'Status akun siswa tidak aktif (' + statusSiswa + ').' };
           }
+          accountCheckStudentLogin_(siswaData[0],siswaData[i],rowNisn,payload.pin);
           userFound = {
             role: 'siswa',
             identifier: rowNisn,
@@ -418,7 +421,7 @@ function login(arg1, password, nisn) {
     };
   } catch (error) {
     return { success: false, message: 'Login Error: ' + error.message };
-  }
+  } finally {if(authLock&&authLock.hasLock())authLock.releaseLock();}
 }
 
 function cleanupExpiredSessions(sessionSheet, now) {
@@ -491,15 +494,18 @@ function verifyUser(token, allowedRoles) {
 function getUserSession(token) {
   try {
     const user = verifyUser(token, null);
-    return { success: true, data: user };
+    let colorMode;try{colorMode=myAccountRecord_(user).prefs.colorMode;}catch(_){}
+    return { success: true, data: {...user,...(colorMode?{colorMode}:{})} };
   } catch (e) {
     return { success: false, message: e.message };
   }
 }
 
 function logoutServer(token) {
+  let authLock;
   try {
     if (!token) return { success: true };
+    authLock=LockService.getScriptLock();if(!authLock.tryLock(10000))throw new Error('Layanan autentikasi sedang sibuk.');
     const ss = getMasterSS();
     const sheet = ss.getSheetByName(CONFIG.SHEETS.SESSIONS);
     if (!sheet) return { success: true };
@@ -512,8 +518,8 @@ function logoutServer(token) {
     }
     return { success: true, message: 'Logout berhasil.' };
   } catch (e) {
-    return { success: true };
-  }
+    return { success: false,message:e.message };
+  } finally {if(authLock&&authLock.hasLock())authLock.releaseLock();}
 }
 
 // ============================================================================
@@ -555,7 +561,7 @@ function ensureFeatureSheets_(force) {
   // Cache singkat menjaga request rutin tetap cepat, sedangkan inisialisasi
   // dan perubahan skema tetap dapat memaksa pemeriksaan penuh.
   const schemaCache = CacheService.getScriptCache();
-  const schemaCacheKey = 'SITAAT_SCHEMA_READY_V8';
+  const schemaCacheKey = 'SITAAT_SCHEMA_READY_V10';
   if (!force && schemaCache.get(schemaCacheKey)) return;
 
   const ss = getMasterSS();
@@ -592,13 +598,13 @@ function ensureFeatureSheets_(force) {
   });
 
   const users = ss.getSheetByName(CONFIG.SHEETS.USERS);
-  if (users) ensureHeaders_(users, ['Username', 'Password', 'Role', 'Nama_Lengkap', 'NIP_NUPTK', 'Kelas_Wali', 'Status_Aktif', 'No_HP_WA', 'Email', 'Mata_Pelajaran']);
+  if (users) ensureHeaders_(users, ['Username', 'Password', 'Role', 'Nama_Lengkap', 'NIP_NUPTK', 'Kelas_Wali', 'Status_Aktif', 'No_HP_WA', 'Email', 'Mata_Pelajaran', 'Pengaturan_Pribadi_JSON']);
 
   const profil = ss.getSheetByName(CONFIG.SHEETS.PROFIL);
   if (profil) ensureHeaders_(profil, ['Section', 'Judul', 'Konten', 'Media_URL', 'Updated_At', 'Data_JSON']);
 
   const siswa = ss.getSheetByName(CONFIG.SHEETS.SISWA);
-  if (siswa) ensureHeaders_(siswa, ['Nama_Lengkap', 'NISN', 'Jenis_Kelamin', 'Tanggal_Lahir', 'Agama', 'Nama_Ayah', 'Nama_Ibu', 'No_HP', 'Kelas', 'Alamat', 'Status_Siswa']);
+  if (siswa) ensureHeaders_(siswa, ['Nama_Lengkap', 'NISN', 'Jenis_Kelamin', 'Tanggal_Lahir', 'Agama', 'Nama_Ayah', 'Nama_Ibu', 'No_HP', 'Kelas', 'Alamat', 'Status_Siswa', 'Foto_Kartu_ID', 'PIN_Kartu_Hash', 'Tanggal_Terbit_Kartu', 'Pengaturan_Pribadi_JSON']);
 
   const absensi = ss.getSheetByName(CONFIG.SHEETS.ABSENSI);
   if (absensi) ensureHeaders_(absensi, ['Tanggal', 'NISN', 'Nama', 'Kelas', 'Jam Datang', 'Jam Pulang', 'Keterangan Waktu', 'Status', 'ID_Absensi', 'Timestamp_Server', 'Metode', 'ID_Lokasi_Datang', 'Latitude_Datang', 'Longitude_Datang', 'Akurasi_Datang', 'Jarak_Datang', 'Status_GPS_Datang', 'ID_Lokasi_Pulang', 'Latitude_Pulang', 'Longitude_Pulang', 'Akurasi_Pulang', 'Jarak_Pulang', 'Status_GPS_Pulang', 'Petugas', 'ID_Jadwal', 'Device_Hash', 'Flag_Risiko']);
@@ -1189,6 +1195,43 @@ function saveWebConfig(token, formObj) {
 // 7. MODUL PROFIL MADRASAH & DIREKTORI GTK
 // ============================================================================
 
+function profileDateText_(value) {
+  if(value instanceof Date) return isNaN(value.getTime())?'':Utilities.formatDate(value,CONFIG.TIMEZONE,'yyyy-MM-dd HH:mm');
+  return value==null?'':String(value);
+}
+// Authenticated, focused editor endpoint. Returned data contain no native Date values.
+function getAppDesignerProfile(token) {
+  try {
+    const actor=verifyUser(token,'admin');
+    if(actor.role!=='admin')throw new Error('Akses khusus admin.');
+    const ss=getMasterSS(),sheet=ss.getSheetByName(CONFIG.SHEETS.PROFIL);
+    if(!sheet||sheet.getLastRow()<2)return {success:true,data:null};
+    const rows=sheet.getDataRange().getValues();
+    const columns=designerProfileColumns_(rows[0]);
+    let record=null;
+    for(let i=1;i<rows.length;i++){
+      if(designerSectionKey_(rows[i][columns[0]])!=='perancang_aplikasi')continue;
+      const row=rows[i],json=columns[5]>=0?row[columns[5]]:'';
+      let data={};try{const obj=JSON.parse(String(json||'{}'));if(obj&&typeof obj==='object'&&!Array.isArray(obj))data=obj;}catch(_){}
+      record={section:'perancang_aplikasi',judul:String(row[columns[1]]||'Perancang Aplikasi'),konten:String(row[columns[2]]||''),mediaUrl:String(row[columns[3]]||''),updatedAt:profileDateText_(row[columns[4]]),data};
+      // Compatibility with generic historical profile rows.
+      if(!data.biografi&&record.konten)data.biografi=record.konten;
+    }
+    return {success:true,data:record};
+  }catch(e){return {success:false,message:e.message};}
+}
+function designerSectionKey_(v){
+  const key=String(v||'').trim().toLowerCase().replace(/[\s-]+/g,'_');
+  return ['perancang_aplikasi','pembuat_aplikasi','pengembang_aplikasi','perancang'].includes(key)?'perancang_aplikasi':key;
+}
+function designerProfileColumns_(header){
+  const names=['Section','Judul','Konten','Media_URL','Updated_At','Data_JSON'].map(compatibleHeaderKey_);
+  const keys=header.map(compatibleHeaderKey_);
+  const cols=names.map(x=>keys.indexOf(x));
+  // Preserve the original first-five positional schema, require explicit JSON header if present.
+  for(let i=0;i<5;i++)if(cols[i]<0)cols[i]=i;
+  return cols;
+}
 function getProfilMadrasah() {
   try {
     const ss = getMasterSS();
@@ -1196,20 +1239,21 @@ function getProfilMadrasah() {
     if (!sheet || sheet.getLastRow() <= 1) return { success: true, data: {} };
 
     const data = sheet.getDataRange().getValues();
-    const result = {};
+    const result = {},cols=designerProfileColumns_(data[0]);
     for (let i = 1; i < data.length; i++) {
-      const sec = String(data[i][0] || '').trim();
+      const rawSection=String(data[i][cols[0]] || '').trim();
+      const sec=designerSectionKey_(rawSection)==='perancang_aplikasi'?'perancang_aplikasi':rawSection;
       if (!sec) continue;
       let extra = {};
-      if (data[i][5]) {
-        try { extra = JSON.parse(String(data[i][5])); } catch (_) { extra = {}; }
+      if (cols[5]>=0&&data[i][cols[5]]) {
+        try { extra = JSON.parse(String(data[i][cols[5]])); } catch (_) { extra = {}; }
       }
       result[sec] = {
         section: sec,
-        judul: data[i][1] || '',
-        konten: data[i][2] || '',
-        mediaUrl: data[i][3] || '',
-        updatedAt: data[i][4] || '',
+        judul: String(data[i][cols[1]] || ''),
+        konten: String(data[i][cols[2]] || ''),
+        mediaUrl: String(data[i][cols[3]] || ''),
+        updatedAt: profileDateText_(data[i][cols[4]]),
         data: extra && typeof extra === 'object' ? extra : {}
       };
     }
@@ -1238,7 +1282,8 @@ function saveProfilSection(token, payload) {
     const sheet = ss.getSheetByName(CONFIG.SHEETS.PROFIL);
     if (!sheet) throw new Error('Sheet Profil_Madrasah belum tersedia. Jalankan initializeMaster() terlebih dahulu.');
     ensureHeaders_(sheet, ['Section', 'Judul', 'Konten', 'Media_URL', 'Updated_At', 'Data_JSON']);
-    const data = sheet.getDataRange().getValues();
+    const data = sheet.getDataRange().getValues(),cols=designerProfileColumns_(data[0]);
+    if(cols.some(c=>c<0)||new Set(cols).size!==6)throw new Error('Kolom Profil_Madrasah tidak lengkap.');
     const nowStr = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
 
     let mediaUrl = payload.mediaUrl || '';
@@ -1254,23 +1299,86 @@ function saveProfilSection(token, payload) {
     const jsonData = JSON.stringify(payload.data && typeof payload.data === 'object' ? payload.data : {});
 
     for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]).trim() === String(payload.section).trim()) {
-        const oldMedia = data[i][3] || '';
-        sheet.getRange(i + 1, 2, 1, 5).setValues([[
-          payload.judul || data[i][1] || '',
-          payload.konten !== undefined ? payload.konten : (data[i][2] || ''),
-          mediaUrl || oldMedia,
+      if (String(data[i][cols[0]]).trim() === String(payload.section).trim()) {
+        const values=[
+          payload.judul || data[i][cols[1]] || '',
+          payload.konten !== undefined ? payload.konten : (data[i][cols[2]] || ''),
+          mediaUrl || data[i][cols[3]] || '',
           nowStr,
           jsonData
-        ]]);
+        ];
+        if(cols.slice(1).every((c,j)=>c===j+1))sheet.getRange(i+1,2,1,5).setValues([values]);
+        else cols.slice(1).forEach((c,j)=>sheet.getRange(i+1,c+1).setValue(values[j]));
         return { success: true, message: 'Bagian profil berhasil diperbarui.' };
       }
     }
-    sheet.appendRow([payload.section, payload.judul || '', payload.konten || '', mediaUrl, nowStr, jsonData]);
+    const values=[payload.section,payload.judul||'',payload.konten||'',mediaUrl,nowStr,jsonData],row=Array(Math.max(sheet.getLastColumn(),...cols.map(c=>c+1))).fill('');
+    cols.forEach((c,j)=>row[c]=values[j]);sheet.appendRow(row);
     return { success: true, message: 'Bagian profil berhasil ditambahkan.' };
   } catch (e) {
     return { success: false, message: e.message };
   }
+}
+
+// ---------- LAMAN PERANCANG APLIKASI SITAAT ----------
+// Uses the existing structured profile sheet, one record for this page.
+function designerText_(value,max,label) {
+  const text=String(value==null?'':value).trim();
+  if(text.length>max)throw new Error(label+' maksimal '+max+' karakter.');
+  return text;
+}
+function designerHttpsUrl_(value,label,isPhoto) {
+  const url=designerText_(value,2048,label);
+  if(!url)return '';
+  if(!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s<>"']*)?$/i.test(url))throw new Error(label+' harus berupa URL HTTPS yang valid.');
+  if(isPhoto) {
+    const drive=url.match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if(drive)return 'https://lh3.googleusercontent.com/d/'+drive[1];
+  }
+  return url;
+}
+function saveAppDesignerProfile(token,payload) {
+  let lock;
+  try {
+    verifyUser(token,'admin');
+    payload=payload||{};
+    const field=payload.data||{};
+    const data={};
+    [['nama',150,'Nama'],['peran',160,'Peran'],['afiliasi',200,'Afiliasi'],['biografi',4000,'Biografi'],['latarBelakang',4000,'Latar belakang'],['kontribusi',4000,'Kontribusi'],['visi',3000,'Visi dan pesan']].forEach(([key,max,label])=>data[key]=designerText_(field[key],max,label));
+    if(!data.nama)throw new Error('Nama perancang wajib diisi sebelum menyimpan profil.');
+    [['website','Website'],['github','GitHub'],['linkedin','LinkedIn'],['instagram','Instagram']].forEach(([key,label])=>data[key]=designerHttpsUrl_(field[key],label,false));
+    data.email=designerText_(field.email,254,'Email');
+    if(data.email&&!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(data.email))throw new Error('Email publik tidak valid.');
+    let photo=designerHttpsUrl_(payload.mediaUrl,'URL foto',true);
+    if(payload.mediaFile&&payload.mediaFile.data){
+      let file;
+      try{file=validateOrganizationLogoFile_(payload.mediaFile);}catch(e){throw new Error(String(e.message).replace(/logo/gi,'foto'));}
+      photo=uploadFileToDrive(file.data,'perancang_sitaat_'+Utilities.getUuid().slice(0,8)+'.'+file.ext,file.mime,'publikasi',true);
+    }
+    lock=LockService.getScriptLock();
+    if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang digunakan. Silakan coba kembali.');
+    const ss=getMasterSS();
+    let sheet=ss.getSheetByName(CONFIG.SHEETS.PROFIL);
+    if(!sheet)sheet=ss.insertSheet(CONFIG.SHEETS.PROFIL);
+    ensureHeaders_(sheet,['Section','Judul','Konten','Media_URL','Updated_At','Data_JSON']);
+    const rows=sheet.getDataRange().getValues();
+    // Match the named columns, preserving all unrelated data.
+    const cols=designerProfileColumns_(rows[0]);
+    if(cols.some(c=>c<0)||new Set(cols).size!==6)throw new Error('Kolom Profil_Madrasah tidak lengkap. Data lama tidak diubah.');
+    let target=-1;
+    rows.forEach((row,i)=>{if(i>0&&designerSectionKey_(row[cols[0]])==='perancang_aplikasi')target=i;});
+    const now=Utilities.formatDate(new Date(),CONFIG.TIMEZONE,'yyyy-MM-dd HH:mm');
+    const record={section:'perancang_aplikasi',judul:'Perancang Aplikasi',konten:'',mediaUrl:photo,updatedAt:now,data};
+    const row=[record.section,record.judul,record.konten,record.mediaUrl,record.updatedAt,JSON.stringify(data)];
+    if(target>=1){
+      // Write each field to its own matched column; other columns and rows remain untouched.
+      cols.forEach((col,i)=>sheet.getRange(target+1,col+1).setValue(row[i]));
+    }else{const append=Array(Math.max(sheet.getLastColumn(),...cols.map(x=>x+1))).fill('');cols.forEach((col,i)=>append[col]=row[i]);sheet.appendRow(append);}
+    SpreadsheetApp.flush();
+    clearPortalCache_();
+    return {success:true,message:'Profil perancang berhasil dipublikasikan.',data:record};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
 }
 
 function getDirektoriGTK() {
@@ -2555,6 +2663,443 @@ function getAbsensiList(token, filter) {
 // 12. CRUD SISWA, GURU, JADWAL, HARI LIBUR, & KONFIGURASI ABSENSI
 // ============================================================================
 
+// ============================================================================
+// DASHBOARD SISWA — JADWAL KELAS & KARTU PELAJAR DIGITAL
+// ============================================================================
+function studentCardRecord_(ss,nisn) {
+  const sheet=ss.getSheetByName(CONFIG.SHEETS.SISWA);
+  if(!sheet||sheet.getLastRow()<2)throw new Error('Data siswa belum tersedia.');
+  const values=sheet.getDataRange().getValues(),key=String(nisn||'').replace(/'/g,'').trim();
+  if(!key)throw new Error('Identitas siswa tidak ditemukan.');
+  const index=values.findIndex((row,i)=>i>0&&String(row[1]||'').replace(/'/g,'').trim()===key);
+  if(index<1)throw new Error('Data siswa tidak ditemukan.');
+  const cols=Object.create(null);
+  values[0].forEach((v,i)=>{cols[String(v||'').trim()]=i;});
+  const row=values[index],extra=k=>cols[k]===undefined?'':row[cols[k]];
+  const student={nama:String(row[0]||''),nisn:key,jenisKelamin:String(row[2]||''),kelas:String(row[8]||'').trim(),alamat:String(row[9]||''),status:String(row[10]||'Aktif').trim()};
+  return {sheet,cols,index:index+1,student,accountPinRequired:accountPrefsForRow_(values[0],row).requireLoginPin===true,photoId:String(extra('Foto_Kartu_ID')||''),pinHash:String(extra('PIN_Kartu_Hash')||''),issuedOn:formatDateISO(extra('Tanggal_Terbit_Kartu'))};
+}
+function studentScheduleDay_(value) {
+  const k=normalizedText_(value).replace(/['’]/g,'');
+  return {senin:'Senin',monday:'Senin',selasa:'Selasa',tuesday:'Selasa',rabu:'Rabu',wednesday:'Rabu',kamis:'Kamis',thursday:'Kamis',jumat:'Jumat',friday:'Jumat',sabtu:'Sabtu',saturday:'Sabtu',minggu:'Minggu',sunday:'Minggu'}[k]||'';
+}
+function studentScheduleTime_(value) {
+  if(typeof value==='number'&&value>=0&&value<1){const m=Math.min(1439,Math.round(value*1440));return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
+  const raw=formatTimeHM(value),m=String(raw).match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+  if(!m||Number(m[1])>23||Number(m[2])>59)return '';
+  return m[1].padStart(2,'0')+':'+m[2];
+}
+function getMyStudentSchedule(token) {
+  try{
+    const actor=verifyUser(token,'siswa');
+    if(actor.role!=='siswa')throw new Error('Fitur ini khusus siswa.');
+    const ss=getMasterSS(),record=studentCardRecord_(ss,actor.identifier),student=record.student;
+    if(normalizedText_(student.status)!=='aktif')throw new Error('Status siswa tidak aktif.');
+    const now=new Date(),date=Utilities.formatDate(now,CONFIG.TIMEZONE,'yyyy-MM-dd'),day=studentScheduleDay_(Utilities.formatDate(now,CONFIG.TIMEZONE,'EEEE')),time=Utilities.formatDate(now,CONFIG.TIMEZONE,'HH:mm');
+    const result={kelas:student.kelas,hariIni:day,tanggal:date,jam:time,jadwal:[],libur:'',cardReady:!!record.pinHash};
+    // Never return all-class schedules when the student's class has not been set.
+    if(!student.kelas)return {success:true,data:result};
+    const users=ss.getSheetByName(CONFIG.SHEETS.USERS),names=new Map();
+    if(users&&users.getLastRow()>1)users.getDataRange().getValues().slice(1).forEach(row=>{
+      const username=String(row[0]||'').replace(/'/g,'').trim();
+      if(username&&normalizedText_(row[2])==='guru')names.set(normalizedText_(username),String(row[3]||username));
+    });
+    const schedules=ss.getSheetByName(CONFIG.SHEETS.JADWAL);
+    const days=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
+    if(schedules&&schedules.getLastRow()>1){
+      const rows=schedules.getDataRange().getValues(),statusIndex=rows[0].findIndex(h=>compatibleHeaderKey_(h)==='statusjadwal');
+      rows.slice(1).forEach((row,i)=>{
+        if(normalizedText_(row[4])!==normalizedText_(student.kelas))return;
+        if(statusIndex>=0&&normalizedText_(row[statusIndex]||'Aktif')!=='aktif')return;
+        const hari=studentScheduleDay_(row[1]),jamMulai=studentScheduleTime_(row[2]),jamSelesai=studentScheduleTime_(row[3]);
+        if(!hari||!jamMulai||!jamSelesai||jamSelesai<=jamMulai)return;
+        const user=String(row[0]||'').replace(/'/g,'').trim();
+        result.jadwal.push({id:i+2,hari,jamMulai,jamSelesai,mapel:String(row[5]||'Mata pelajaran'),namaGuru:names.get(normalizedText_(user))||user||'Guru belum diatur'});
+      });
+      result.jadwal.sort((a,b)=>days.indexOf(a.hari)-days.indexOf(b.hari)||a.jamMulai.localeCompare(b.jamMulai)||a.mapel.localeCompare(b.mapel));
+    }
+    const libur=ss.getSheetByName(CONFIG.SHEETS.HARI_LIBUR);
+    if(libur&&libur.getLastRow()>1){const row=libur.getDataRange().getValues().slice(1).find(r=>formatDateISO(r[0])===date);if(row)result.libur=String(row[1]||'Hari libur');}
+    return {success:true,data:result};
+  }catch(e){return {success:false,message:e.message};}
+}
+
+function studentCardDate_(value) {
+  const s=String(value||'').trim();if(!s)return '';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(new Date(s+'T00:00:00Z').getTime())||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)throw new Error('Tanggal penerbitan tidak valid.');
+  return s;
+}
+function studentCardPrivateUpload_(file,prefix){
+  let f;try{f=validateOrganizationLogoFile_(file);}catch(e){throw new Error(String(e.message).replace(/logo/gi,'gambar'));}
+  // Deliberately use a private folder, not the publicly shared publication path.
+  const folder=getOrCreateSubfolder(DriveApp.getRootFolder(),'SiTAAT_Kartu_Privat');
+  folder.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
+  const blob=Utilities.newBlob(Utilities.base64Decode(f.data),f.mime,prefix+'_'+Utilities.getUuid()+'.'+f.ext);
+  const uploaded=folder.createFile(blob);
+  uploaded.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
+  return uploaded.getId();
+}
+function studentCardImage_(id) {
+  if(!id)return '';
+  try{
+    const file=DriveApp.getFileById(id),blob=file.getBlob(),mime=String(blob.getContentType()).toLowerCase(),bytes=blob.getBytes();
+    if(!/^image\/(png|jpeg|jpg|webp|gif)$/.test(mime)||bytes.length>2*1024*1024)return '';
+    return 'data:'+mime+';base64,'+Utilities.base64Encode(bytes);
+  }catch(e){return '';}
+}
+function studentCardConfig_(){
+  const cfg={};
+  try{Object.assign(cfg,JSON.parse(PropertiesService.getScriptProperties().getProperty('SITAAT_CARD_CONFIG_V1')||'{}'));}catch(_){}
+  return cfg;
+}
+function studentCardIdentity_(config,record,includeImages=true){
+  const profile=getProfilMadrasah(),p=profile?.data||{},d=p.sambutan_kepala?.data||{},ident=p.identitas_legalitas?.data||{};
+  const web=getKonfigurasiAplikasi()?.data||{};
+  return {
+    school:String(config.school||ident.namaResmi||'MADRASAH ALIYAH NEGERI 5 AGAM'),
+    address:String(config.address||ident.alamatLengkap||web.footer_alamat||'Jl. Merapi Pulai Jorong V Sungai Jaring Lubuk Basung'),
+    place:String(config.place||'Lubuk Basung'),
+    principal:String(config.principal||d.namaLengkap||''),
+    nip:String(config.nip||d.nip||''),
+    social:String(config.social||'ManLima AgamLubas'),
+    issuedOn:record?.issuedOn||config.issuedOn||Utilities.formatDate(new Date(),CONFIG.TIMEZONE,'yyyy-MM-dd'),
+    logo:includeImages?studentCardImage_(config.logoId):'',
+    signature:includeImages?studentCardImage_(config.signatureId):''
+  };
+}
+function getStudentCardSettings(token){
+  try{
+    verifyUser(token,'admin');
+    const config=studentCardConfig_(),identity=studentCardIdentity_(config,null,false);
+    return {success:true,data:{school:config.school||'',address:config.address||'',place:config.place||'',principal:config.principal||'',nip:config.nip||'',social:config.social||'',issuedOn:config.issuedOn||'',hasLogo:!!config.logoId,hasSignature:!!config.signatureId,defaults:{school:identity.school,address:identity.address,place:identity.place,principal:identity.principal,nip:identity.nip,social:identity.social}}};
+  }catch(e){return {success:false,message:e.message};}
+}
+function saveStudentCardSettings(token,payload){
+  let lock;
+  try{
+    verifyUser(token,'admin');payload=payload||{};
+    const config=studentCardConfig_();
+    for(const [key,max,label] of [['school',120,'Nama madrasah'],['address',200,'Alamat madrasah'],['place',70,'Tempat terbit'],['principal',120,'Nama kepala'],['nip',40,'NIP'],['social',100,'Nama media sosial']]){
+      config[key]=designerText_(payload[key],max,label);
+    }
+    config.issuedOn=studentCardDate_(payload.issuedOn);
+    if(payload.removeLogo===true)config.logoId='';
+    if(payload.removeSignature===true)config.signatureId='';
+    if(payload.logoFile?.data)config.logoId=studentCardPrivateUpload_(payload.logoFile,'logo_kartu');
+    if(payload.signatureFile?.data)config.signatureId=studentCardPrivateUpload_(payload.signatureFile,'tanda_tangan_kartu');
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang digunakan. Silakan coba kembali.');
+    PropertiesService.getScriptProperties().setProperty('SITAAT_CARD_CONFIG_V1',JSON.stringify(config));
+    return {success:true,message:'Pengaturan kartu berhasil disimpan.'};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function getStudentCardAdminInfo(token,nisn){
+  try{
+    verifyUser(token,'admin');
+    const rec=studentCardRecord_(getMasterSS(),nisn);
+    return {success:true,data:{nama:rec.student.nama,nisn:rec.student.nisn,hasPin:!!rec.pinHash,hasPhoto:!!rec.photoId,issuedOn:rec.issuedOn,requireLoginPin:rec.accountPinRequired}};
+  }catch(e){return {success:false,message:e.message};}
+}
+function saveStudentCardAdmin(token,nisn,payload){
+  let lock;
+  try{
+    verifyUser(token,'admin');payload=payload||{};
+    const ss=getMasterSS(),oldRecord=studentCardRecord_(ss,nisn);
+    const pin=String(payload.pin||'').trim();
+    if(pin&&!/^\d{6,8}$/.test(pin))throw new Error('PIN kartu harus terdiri dari 6–8 digit angka.');
+    if(!pin&&payload.disablePin===true&&oldRecord.accountPinRequired)throw new Error('Login PIN aktif. Ganti PIN untuk pemulihan akun, bukan menonaktifkannya.');
+    const issuedOn=studentCardDate_(payload.issuedOn);
+    let newPhoto=null;
+    if(payload.removePhoto===true)newPhoto='';
+    if(payload.photoFile?.data)newPhoto=studentCardPrivateUpload_(payload.photoFile,'foto_siswa');
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang digunakan. Silakan coba kembali.');
+    ensureHeaders_(oldRecord.sheet,['Foto_Kartu_ID','PIN_Kartu_Hash','Tanggal_Terbit_Kartu']);
+    const record=studentCardRecord_(ss,nisn),c=record.cols;
+    if(!pin&&payload.disablePin===true&&record.accountPinRequired)throw new Error('Login PIN aktif. Ganti PIN untuk pemulihan akun, bukan menonaktifkannya.');
+    if(newPhoto!==null)record.sheet.getRange(record.index,c.Foto_Kartu_ID+1).setValue(newPhoto);
+    if(pin)record.sheet.getRange(record.index,c.PIN_Kartu_Hash+1).setValue(hashPassword_(pin));
+    else if(payload.disablePin===true)record.sheet.getRange(record.index,c.PIN_Kartu_Hash+1).setValue('');
+    record.sheet.getRange(record.index,c.Tanggal_Terbit_Kartu+1).setValue(issuedOn);
+    SpreadsheetApp.flush();
+    if(pin||payload.disablePin===true){clearLoginFailures_('CARD:'+record.student.nisn);accountRevokeSessions_(ss,'siswa',record.student.nisn);}
+    return {success:true,message:'Pengaturan kartu siswa berhasil disimpan.'};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function getStudentCardData(token,nisn,pin){
+  let lock;
+  try{
+    const actor=verifyUser(token,['admin','siswa']);
+    const isStudent=actor.role==='siswa';
+    if(isStudent&&nisn&&String(nisn).replace(/'/g,'').trim()!==actor.identifier)throw new Error('Akses kartu siswa lain ditolak.');
+    if(actor.role!=='admin'&&!isStudent)throw new Error('Akses kartu ditolak.');
+    const key=isStudent?actor.identifier:nisn,ss=getMasterSS();
+    let rec;
+    if(isStudent){
+      // Serialise attempts to prevent concurrent guesses; count is scoped to
+      // the student's identity rather than to the current login token/device.
+      lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Verifikasi sedang digunakan. Coba kembali.');
+      rec=studentCardRecord_(ss,key);
+      if(normalizedText_(rec.student.status)!=='aktif')throw new Error('Kartu hanya tersedia untuk siswa aktif.');
+      const rateKey='CARD:'+actor.identifier;
+      try{checkLoginRateLimit_(rateKey);}catch(_){throw new Error('Terlalu banyak percobaan PIN. Tunggu 10 menit lalu coba kembali.');}
+      if(!rec.pinHash)throw new Error('PIN kartu belum diaktifkan oleh admin.');
+      if(!/^\d{6,8}$/.test(String(pin||''))||!passwordMatches_(pin,rec.pinHash)){
+        registerLoginFailure_(rateKey);throw new Error('PIN kartu salah.');
+      }
+      // Do not clear failures here: allow rate limit to expire normally;
+      // successful verification must not reset other parallel attempts.
+      if(lock.hasLock())lock.releaseLock();lock=null;
+    }else rec=studentCardRecord_(ss,key);
+    if(normalizedText_(rec.student.status)!=='aktif')throw new Error('Kartu hanya tersedia untuk siswa aktif.');
+    const photo=studentCardImage_(rec.photoId),identity=studentCardIdentity_(studentCardConfig_(),rec);
+    return {success:true,data:{...rec.student,photo,photoUnavailable:!!rec.photoId&&!photo,identity}};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+
+// ============================================================================
+// PENGATURAN AKUN PRIBADI — seluruh akun terautentikasi, tanpa perubahan hak akses
+// ============================================================================
+const ACCOUNT_PREF_HEADER_='Pengaturan_Pribadi_JSON';
+const ACCOUNT_HOME_TABS_={
+  siswa:['today','all'],
+  guru:['absensi','jadwal'],
+  organisasi:['overview','activities','roster','media','performance'],
+  pustakawan:['library_staff','reports'],
+  admin:['absensi','jadwal','lokasi_gps','pengaturan','ppdb_admin','form_builder','osim','bk_admin','library_staff','reports','master_data','cms_portal']
+};
+function accountFindColumn_(headers,name) {
+  return headers.findIndex(x=>String(x||'').trim()===name);
+}
+function accountParsePrefs_(value){
+  try{const p=JSON.parse(String(value||'{}'));return p&&typeof p==='object'&&!Array.isArray(p)?p:{};}catch(_){return {};}
+}
+function accountPrefsForRow_(headers,row) {
+  const i=accountFindColumn_(headers,ACCOUNT_PREF_HEADER_);
+  return i<0?{}:accountParsePrefs_(row[i]);
+}
+function accountDefaultPrefs_(role,stored) {
+  stored=stored||{};
+  const allowed=Object.prototype.hasOwnProperty.call(ACCOUNT_HOME_TABS_,role)?ACCOUNT_HOME_TABS_[role]:[];
+  return {
+    nickname:String(stored.nickname||'').slice(0,60),
+    email:String(stored.email||'').slice(0,120),
+    phone:String(stored.phone||'').slice(0,25),
+    avatarId:String(stored.avatarId||''),
+    colorMode:['light','dark','system'].includes(stored.colorMode)?stored.colorMode:'system',
+    accent:['emerald','ocean'].includes(stored.accent)?stored.accent:'emerald',
+    density:stored.density==='compact'?'compact':'comfortable',
+    homeTab:allowed.includes(stored.homeTab)?stored.homeTab:(allowed[0]||''),
+    scanSound:stored.scanSound!==false,
+    requireLoginPin:role==='siswa'&&stored.requireLoginPin===true,
+    updatedAt:String(stored.updatedAt||'').slice(0,40)
+  };
+}
+function myAccountRecord_(actor,ss){
+  ss=ss||getMasterSS();
+  const student=actor.role==='siswa',sheet=ss.getSheetByName(student?CONFIG.SHEETS.SISWA:CONFIG.SHEETS.USERS);
+  if(!sheet||sheet.getLastRow()<2)throw new Error('Akun tidak ditemukan.');
+  const rows=sheet.getDataRange().getValues(),idx=rows.findIndex((r,i)=>i>0&&String(r[student?1:0]||'').replace(/'/g,'').trim()===actor.identifier&&(student||normalizedText_(r[2])===actor.role));
+  if(idx<1)throw new Error('Akun tidak ditemukan. Hubungi admin.');
+  const row=rows[idx],header=rows[0],status=String(row[student?10:6]||'Aktif').trim();
+  if(normalizedText_(status)!=='aktif')throw new Error('Akun tidak aktif. Hubungi admin.');
+  const cardPinIdx=student?accountFindColumn_(header,'PIN_Kartu_Hash'):-1;
+  return {sheet,index:idx+1,header,row,role:actor.role,identifier:actor.identifier,student,status,
+    name:String(row[student?0:3]||actor.identifier),
+    kelas:String(row[student?8:5]||''),
+    nip:student?'':String(row[4]||'').replace(/'/g,''),
+    mapel:student?'':String(row[9]||''),
+    publicPhone:student?'':String(row[7]||'').replace(/^'/,''),
+    publicEmail:student?'':String(row[8]||''),
+    passwordHash:student?(cardPinIdx>=0?String(row[cardPinIdx]||''):''):String(row[1]||''),
+    prefs:accountDefaultPrefs_(actor.role,accountPrefsForRow_(header,row))};
+}
+function accountSummary_(r) {
+  return {role:r.role,identifier:r.identifier,name:r.name,kelas:r.kelas,nip:r.nip,mapel:r.mapel,status:r.status,hasPin:r.student&&!!r.passwordHash};
+}
+function accountRateKey_(r){return r.student?'CARD:'+r.identifier:'ACCOUNT:'+r.role+':'+r.identifier;}
+function accountCheckProof_(r,proof){
+  const key=accountRateKey_(r);try{checkLoginRateLimit_(key);}catch(_){throw new Error('Terlalu banyak percobaan verifikasi. Tunggu 10 menit.');}
+  if(r.student&&!r.passwordHash)throw new Error('PIN kartu belum tersedia. Hubungi admin madrasah.');
+  const value=String(proof||'');
+  if(value.length>128||(r.student&&!/^\d{6,8}$/.test(value))||!passwordMatches_(value,r.passwordHash)){
+    registerLoginFailure_(key);throw new Error(r.student?'PIN kartu salah.':'Password saat ini salah.');
+  }
+}
+function accountPrivateImage_(r){return studentCardImage_(r.prefs.avatarId);}
+function accountClientPrefs_(r,privateData){
+  const p=r.prefs,base={colorMode:p.colorMode,accent:p.accent,density:p.density,homeTab:p.homeTab,scanSound:p.scanSound};
+  if(privateData)Object.assign(base,{nickname:p.nickname,email:p.email,phone:p.phone,avatar:accountPrivateImage_(r),hasAvatar:!!p.avatarId,requireLoginPin:p.requireLoginPin,updatedAt:p.updatedAt});
+  return base;
+}
+function accountDashboardPrefs_(r,privateData){
+  const p=r.prefs,view={colorMode:p.colorMode,accent:p.accent,density:p.density,homeTab:p.homeTab,scanSound:p.scanSound};
+  // Do not send a student's private photo/nickname to an NISN-only session.
+  if(privateData)Object.assign(view,{nickname:p.nickname,avatar:accountPrivateImage_(r)});
+  return view;
+}
+function getMyAccountDashboard(token){
+  let lock;
+  try{
+    let actor=verifyUser(token,null);
+    if(actor.role==='siswa'){
+      // Serialize verification with enabling PIN login and revoking NISN-only sessions.
+      lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Layanan akun sedang sibuk. Coba kembali.');
+      actor=verifyUser(token,null);
+    }
+    const r=myAccountRecord_(actor);
+    return {success:true,data:accountDashboardPrefs_(r,!r.student||r.prefs.requireLoginPin)};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function getMyAccountSettings(token,proof){
+  let lock;
+  try{
+    const actor=verifyUser(token,null),r=myAccountRecord_(actor);
+    if(r.student){
+      if(!proof||!r.passwordHash)return {success:true,data:{identity:accountSummary_(r),locked:true}};
+      lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Verifikasi sedang sibuk. Coba kembali.');
+      verifyUser(token,null);
+      const fresh=myAccountRecord_(actor);accountCheckProof_(fresh,proof);
+      return {success:true,data:{identity:accountSummary_(fresh),locked:false,profile:accountClientPrefs_(fresh,true)}};
+    }
+    return {success:true,data:{identity:accountSummary_(r),locked:false,profile:accountClientPrefs_(r,true),...(r.role==='guru'?{publicContact:{phone:r.publicPhone,email:r.publicEmail}}:{})}};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function accountCleanEmail_(value){
+  const email=designerText_(value,120,'Email');
+  if(email&&!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))throw new Error('Alamat email tidak valid.');
+  return email;
+}
+function accountCleanPhone_(value){
+  const raw=designerText_(value,25,'Nomor WhatsApp'),digits=raw.replace(/[ +().-]/g,'');
+  if(raw&&!/^\d{8,17}$/.test(digits))throw new Error('Nomor WhatsApp harus terdiri dari 8–17 digit.');
+  return digits;
+}
+function accountWritePrefs_(r,p){
+  ensureHeaders_(r.sheet,[ACCOUNT_PREF_HEADER_]);
+  const cols=r.sheet.getRange(1,1,1,r.sheet.getLastColumn()).getValues()[0],i=accountFindColumn_(cols,ACCOUNT_PREF_HEADER_);
+  if(i<0)throw new Error('Kolom pengaturan akun belum tersedia.');
+  p.updatedAt=serverNowText_();
+  r.sheet.getRange(r.index,i+1).setValue(JSON.stringify(p));
+}
+function accountRevokeSessions_(ss,role,identifier){
+  const sheet=ss.getSheetByName(CONFIG.SHEETS.SESSIONS);
+  if(!sheet||sheet.getLastRow()<2)return 0;
+  const rows=sheet.getDataRange().getValues();let count=0;
+  for(let i=rows.length-1;i>0;i--){
+    if(String(rows[i][1]||'').replace(/'/g,'').trim()===identifier&&normalizedText_(rows[i][2])===role){sheet.deleteRow(i+1);count++;}
+  }
+  return count;
+}
+function saveMyAccountProfile(token,payload,proof){
+  let lock;
+  try{
+    payload=payload||{};
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang sibuk. Coba kembali.');
+    const actor=verifyUser(token,null),r=myAccountRecord_(actor),p={...r.prefs};
+    accountCheckProof_(r,proof);
+    p.nickname=designerText_(payload.nickname,60,'Nama panggilan');
+    p.email=accountCleanEmail_(payload.email);
+    p.phone=accountCleanPhone_(payload.phone);
+    if(payload.removeAvatar===true)p.avatarId='';
+    if(payload.avatarFile?.data){
+      if(Math.floor(String(payload.avatarFile.data).length*.75)>1024*1024)throw new Error('Ukuran foto profil maksimal 1 MB.');
+      p.avatarId=studentCardPrivateUpload_(payload.avatarFile,'avatar_akun');
+    }
+    accountWritePrefs_(r,p);
+    return {success:true,message:'Profil pribadi berhasil disimpan.',data:accountDashboardPrefs_({...r,prefs:p},true)};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function saveMyAccountPreferences(token,payload,proof){
+  let lock;
+  try{
+    payload=payload||{};
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang sibuk. Coba kembali.');
+    const r=myAccountRecord_(verifyUser(token,null)),p={...r.prefs};
+    if(r.student)accountCheckProof_(r,proof);
+    const allowed=Object.prototype.hasOwnProperty.call(ACCOUNT_HOME_TABS_,r.role)?ACCOUNT_HOME_TABS_[r.role]:[];
+    if(!['emerald','ocean'].includes(payload.accent)||!['comfortable','compact'].includes(payload.density)||!((allowed.length&&allowed.includes(payload.homeTab))||(!allowed.length&&!payload.homeTab)))throw new Error('Pilihan tampilan tidak valid untuk peran Anda.');
+    if(Object.prototype.hasOwnProperty.call(payload,'colorMode')){
+      if(!['light','dark','system'].includes(payload.colorMode))throw new Error('Pilihan tema tidak valid.');
+      p.colorMode=payload.colorMode;
+    }
+    p.accent=payload.accent;p.density=payload.density;p.homeTab=payload.homeTab||'';
+    if(r.role==='guru'||r.role==='admin'||r.role==='pustakawan')p.scanSound=payload.scanSound!==false;
+    accountWritePrefs_(r,p);
+    return {success:true,message:'Preferensi dashboard berhasil disimpan.',data:accountDashboardPrefs_({...r,prefs:p},!r.student||!!proof)};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function saveMyTeachingContact(token,payload,proof){
+  let lock;
+  try {
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang sibuk. Coba kembali.');
+    const r=myAccountRecord_(verifyUser(token,null));
+    if(r.role!=='guru')throw new Error('Pengaturan kontak pengajar khusus guru.');
+    accountCheckProof_(r,proof);
+    if(!payload||payload.confirmPublic!==true)throw new Error('Konfirmasi publikasi kontak layanan diperlukan.');
+    const phone=accountCleanPhone_(payload.phone),email=accountCleanEmail_(payload.email);
+    ensureHeaders_(r.sheet,['Username','Password','Role','Nama_Lengkap','NIP_NUPTK','Kelas_Wali','Status_Aktif','No_HP_WA','Email','Mata_Pelajaran']);
+    r.sheet.getRange(r.index,8,1,2).setValues([[phone?"'"+phone:'',email]]);
+    return {success:true,message:'Kontak pengajar berhasil diperbarui.',data:{phone,email}};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function saveMyAccountSecurity(token,payload,proof){
+  let lock;
+  try{
+    payload=payload||{};
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Penyimpanan sedang sibuk. Coba kembali.');
+    const ss=getMasterSS(),r=myAccountRecord_(verifyUser(token,null),ss),p={...r.prefs};
+    accountCheckProof_(r,proof);
+    const next=String(payload.newSecret||''),confirmation=String(payload.confirmSecret||'');
+    if(next!==confirmation)throw new Error('Konfirmasi tidak sama.');
+    if(r.student){
+      if(next&&!/^\d{6,8}$/.test(next))throw new Error('PIN baru harus terdiri dari 6–8 digit.');
+      const flag=payload.requireLoginPin===true;
+      if(!next&&flag===p.requireLoginPin)return {success:true,message:'Tidak ada perubahan keamanan.',relogin:false};
+      const idx=accountFindColumn_(r.header,'PIN_Kartu_Hash');
+      if(idx<0)throw new Error('PIN kartu belum diatur admin.');
+      if(next)r.sheet.getRange(r.index,idx+1).setValue(hashPassword_(next));
+      p.requireLoginPin=flag;accountWritePrefs_(r,p);
+    }else{
+      if(!next)throw new Error('Masukkan password baru.');
+      if(next!==next.trim()||next.length<10||next.length>64||!/[A-Za-z]/.test(next)||!/[0-9]/.test(next))throw new Error('Password baru 10–64 karakter, berisi huruf dan angka tanpa spasi di awal/akhir.');
+      if(passwordMatches_(next,r.passwordHash))throw new Error('Gunakan password baru yang berbeda.');
+      r.sheet.getRange(r.index,2).setValue("'"+hashPassword_(next));
+    }
+    // Lock shared with login: serialize credential updates and invalidation of previous sessions.
+    SpreadsheetApp.flush();accountRevokeSessions_(ss,r.role,r.identifier);clearLoginFailures_(accountRateKey_(r));
+    return {success:true,relogin:true,message:r.student?'Keamanan akun diperbarui. Masuk kembali dengan pengaturan baru.':'Password berhasil diubah. Masuk kembali dengan password baru.'};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+function revokeMyAccountSessions(token,proof){
+  let lock;
+  try{
+    lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw new Error('Sistem sedang sibuk. Coba kembali.');
+    const ss=getMasterSS(),r=myAccountRecord_(verifyUser(token,null),ss);
+    accountCheckProof_(r,proof);
+    const count=accountRevokeSessions_(ss,r.role,r.identifier);
+    return {success:true,data:{count},message:'Seluruh perangkat akun Anda telah dikeluarkan.'};
+  }catch(e){return {success:false,message:e.message};}
+  finally{if(lock&&lock.hasLock())lock.releaseLock();}
+}
+// Called by legacy login under the same script lock. NISN-only login remains
+// available unless the student has explicitly activated the PIN sign-in option.
+function accountCheckStudentLogin_(headers,row,identifier,pin){
+  const p=accountPrefsForRow_(headers,row);
+  if(p.requireLoginPin!==true)return;
+  const i=accountFindColumn_(headers,'PIN_Kartu_Hash');
+  if(!pin)throw new Error('Masukkan PIN kartu untuk masuk akun ini.');
+  accountCheckProof_({student:true,identifier,role:'siswa',passwordHash:i>=0?String(row[i]||''):''},pin);
+}
+// ============================================================================
+
 function getSiswaList(token) {
   try {
     verifyUser(token, ['admin', 'guru']);
@@ -2588,7 +3133,14 @@ function getSiswaList(token) {
 
 function getSiswaByNisn(token, nisn) {
   try {
-    verifyUser(token, ['admin', 'guru', 'siswa']);
+    const actor=verifyUser(token, ['admin', 'guru', 'siswa']);
+    // Legacy NISN-only student login must not expose addresses/photos/parents.
+    // Full cards use a separate PIN through getStudentCardData.
+    if(actor.role==='siswa'){
+      if(String(nisn||'').replace(/'/g,'').trim()!==actor.identifier)throw new Error('Akses data siswa lain ditolak.');
+      const rec=studentCardRecord_(getMasterSS(),actor.identifier).student;
+      return {success:true,data:{nama:rec.nama,nisn:rec.nisn,kelas:rec.kelas,statusSiswa:rec.status}};
+    }
     const ss = getMasterSS();
     const sheet = ss.getSheetByName(CONFIG.SHEETS.SISWA);
     const data = sheet.getDataRange().getValues();
